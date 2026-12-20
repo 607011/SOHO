@@ -1,5 +1,6 @@
 soho_c3_images/
 logs/
+timelapse/
 .git/
 __pycache__/
 *.pyc

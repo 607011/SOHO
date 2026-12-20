@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 
 import io
+import json
+import shutil
+import subprocess
+import tempfile
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -9,8 +13,12 @@ from pathlib import Path
 import requests
 from PIL import Image
 
+from timelapse_utils import DEFAULT_CRF, DEFAULT_FPS, clamp_duration
+
 URL = "https://soho.nascom.nasa.gov/data/realtime/c3/1024/latest.jpg"
 OUTPUT_DIR = Path("./soho_c3_images")
+TIMELAPSE_DIR = Path("./timelapse")
+STATE_FILE = TIMELAPSE_DIR / "state.json"
 CHECK_INTERVAL_SECONDS = 300  # check every 5 minutes
 WEBP_QUALITY = 85
 
@@ -27,13 +35,69 @@ def get_utc_timestamp(response: requests.Response) -> datetime:
     return datetime.now(timezone.utc)
 
 
+def load_pending_frame() -> dict | None:
+    if not STATE_FILE.exists():
+        return None
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def save_pending_frame(path: Path, ts: datetime) -> None:
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"path": str(path), "ts": ts.isoformat()}))
+    tmp.replace(STATE_FILE)
+
+
+def encode_single_frame_clip(image_path: Path, duration: float, output_path: Path) -> None:
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-loop", "1", "-framerate", str(DEFAULT_FPS), "-t", f"{duration:.6f}",
+            "-i", str(image_path),
+            "-pix_fmt", "yuv420p",
+            "-c:v", "libx265", "-crf", str(DEFAULT_CRF), "-tag:v", "hvc1",
+            "-movflags", "+faststart",
+            str(output_path),
+        ],
+        check=True, capture_output=True,
+    )
+
+
+def append_frame_to_monthly_video(image_path: Path, ts: datetime, duration: float) -> None:
+    """Appends one still frame, held for `duration` seconds, to that month's
+    growing timelapse video (new video started for each calendar month)."""
+    video_path = TIMELAPSE_DIR / f"soho_c3_timelapse_{ts:%Y-%m}.mp4"
+
+    with tempfile.TemporaryDirectory(dir=TIMELAPSE_DIR) as tmpdir:
+        tmpdir = Path(tmpdir)
+        clip_path = tmpdir / "clip.mp4"
+        encode_single_frame_clip(image_path, duration, clip_path)
+
+        if not video_path.exists():
+            shutil.move(str(clip_path), str(video_path))
+            return
+
+        concat_list = tmpdir / "concat.txt"
+        concat_list.write_text(f"file '{video_path.resolve()}'\nfile '{clip_path.resolve()}'\n")
+        merged_path = tmpdir / "merged.mp4"
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(merged_path)],
+            check=True, capture_output=True,
+        )
+        shutil.move(str(merged_path), str(video_path))
+
+
 def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    TIMELAPSE_DIR.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
     session.headers.update({"User-Agent": "SOHO-C3-Archiver/1.0"})
 
     etag = None
     last_modified = None
+    pending = load_pending_frame()
 
     print(f"Starting monitoring of {URL} (interval: {CHECK_INTERVAL_SECONDS}s)...")
 
@@ -61,6 +125,24 @@ def main():
                     img = Image.open(io.BytesIO(response.content))
                     img.save(filepath, format="WEBP", quality=WEBP_QUALITY)
                     print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Saved: {filepath}")
+
+                    if pending is not None:
+                        pending_path = Path(pending["path"])
+                        pending_ts = datetime.fromisoformat(pending["ts"])
+                        if pending_path.exists():
+                            duration = clamp_duration((ts - pending_ts).total_seconds())
+                            try:
+                                append_frame_to_monthly_video(pending_path, pending_ts, duration)
+                                print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] "
+                                      f"Appended {pending_path.name} to timelapse (duration {duration:.3f}s)")
+                            except (subprocess.CalledProcessError, OSError) as e:
+                                print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Timelapse append failed: {e}")
+                        else:
+                            print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] "
+                                  f"Pending frame {pending_path} missing, skipping timelapse append.")
+
+                    pending = {"path": str(filepath), "ts": ts.isoformat()}
+                    save_pending_frame(filepath, ts)
                 else:
                     print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] File {filename} already exists.")
             else:

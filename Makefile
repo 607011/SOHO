@@ -8,7 +8,7 @@ TIMELAPSE_MAX_DURATION := 3.0
 TIMELAPSE_FPS := 30
 TIMELAPSE_CRF := 23
 
-.PHONY: deploy check fetch-images timelapse
+.PHONY: deploy check fetch-images fetch-timelapse timelapse
 
 check:
 	ssh $(SSH_HOST) 'command -v docker >/dev/null 2>&1 && echo "docker: ok" || echo "docker: MISSING"'
@@ -20,6 +20,7 @@ deploy: check
 		--exclude '.git/' \
 		--exclude 'soho_c3_images/' \
 		--exclude 'logs/' \
+		--exclude 'timelapse/' \
 		--exclude '__pycache__/' \
 		./ $(SSH_HOST):$(REMOTE_DIR)/
 	ssh $(SSH_HOST) 'cd $(REMOTE_DIR) && docker compose up -d --build'
@@ -27,6 +28,10 @@ deploy: check
 fetch-images:
 	mkdir -p $(LOCAL_IMG_DIR)
 	rsync -az $(SSH_HOST):$(REMOTE_DIR)/soho_c3_images/ $(LOCAL_IMG_DIR)/
+
+fetch-timelapse:
+	mkdir -p timelapse
+	rsync -az --exclude 'state.json' --exclude 'tmp*/' $(SSH_HOST):$(REMOTE_DIR)/timelapse/ timelapse/
 
 timelapse: fetch-images
 	python3 scripts/make_timelapse.py \

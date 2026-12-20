@@ -8,6 +8,7 @@ services:
     volumes:
       - ./soho_c3_images:/app/soho_c3_images
       - ./logs:/app/logs
+      - ./timelapse:/app/timelapse
     logging:
       driver: json-file
       options:

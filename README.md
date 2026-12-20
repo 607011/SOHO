@@ -19,18 +19,26 @@ image, not this project's archive.*
   (`SOHO-C3-YYYYmmdd-HHMM.webp`).
 - The script runs continuously (infinite loop) in a Docker container on the
   vServer `strato`; `restart: unless-stopped` makes it survive reboots.
-- [scripts/make_timelapse.py](scripts/make_timelapse.py) builds an H.265/MP4
-  timelapse from the collected WebP images via `ffmpeg`. Each frame's
-  display duration is proportional to the real-time gap to the next frame
-  (clamped by min/max values so individual frames neither flash by
-  invisibly fast nor large data gaps stall the video for too long).
+- Every time a new frame is saved, `latest.py` also extends that month's
+  timelapse video (`timelapse/soho_c3_timelapse_YYYY-MM.mp4`) by one more
+  still frame for the *previous* image, now that its display duration is
+  known (proportional to the real-time gap to the new frame, clamped by
+  min/max values). It encodes that single frame as a short H.265 clip and
+  appends it via stream-copy concatenation (no re-encoding of the existing
+  video). Progress is persisted in `timelapse/state.json`, so a restart
+  picks up exactly where it left off. A new video file starts each
+  calendar month, so no single file grows forever.
+- [scripts/make_timelapse.py](scripts/make_timelapse.py) is the batch
+  equivalent: it builds one H.265/MP4 timelapse from a whole directory of
+  WebP images in one go (e.g. for a custom date range or different
+  parameters), using the same proportional-duration logic.
 
 ## Requirements
 
 - Locally: Python 3, `ffmpeg` (with `libx265` and WebP support), `rsync`,
   SSH access to the host `strato` (see `~/.ssh/config`)
 - On `strato`: Docker + Docker Compose; the user `olau` must be in the
-  `docker` group
+  `docker` group (the container itself gets `ffmpeg` via the Dockerfile)
 
 ## Usage
 
@@ -60,15 +68,28 @@ Alternatively via Docker directly on the server:
 ssh strato 'cd ~/prod/SOHO && docker compose logs -f'
 ```
 
-### Generating a timelapse
+### Fetching the live-generated timelapse
+
+`latest.py` already builds the monthly timelapse videos on `strato` as it
+runs. To pull the finished files down locally:
+
+```bash
+make fetch-timelapse
+```
+
+Syncs `timelapse/soho_c3_timelapse_*.mp4` from `strato` into the local
+`timelapse/` directory.
+
+### Generating a timelapse from scratch
 
 ```bash
 make timelapse
 ```
 
 First fetches all images from `strato` into `soho_c3_images/` via `rsync`
-(target `fetch-images`), then generates
-`timelapse/soho_c3_timelapse.mp4`.
+(target `fetch-images`), then builds
+`timelapse/soho_c3_timelapse.mp4` in one pass — useful for a custom date
+range or different parameters than the live-generated monthly videos.
 
 Parameters can be overridden without changing any code, e.g.:
 
@@ -87,12 +108,13 @@ make timelapse TIMELAPSE_MAX_DURATION=5.0 TIMELAPSE_CRF=20
 ## Project structure
 
 ```
-latest.py                   # continuous script: downloads & archives images
-scripts/make_timelapse.py   # generates the timelapse MP4
-Dockerfile                  # image for latest.py
+latest.py                   # continuous script: downloads & archives images, extends the monthly timelapse
+timelapse_utils.py          # constants/helpers shared by latest.py and scripts/make_timelapse.py
+scripts/make_timelapse.py   # batch-builds a timelapse MP4 from a directory of images
+Dockerfile                  # image for latest.py (includes ffmpeg)
 docker-compose.yml          # container operation (volumes, restart, logging)
-Makefile                    # deploy, check, fetch-images, timelapse
+Makefile                    # deploy, check, fetch-images, fetch-timelapse, timelapse
 soho_c3_images/             # archived WebP images (local & remote)
 logs/                       # script output as a file (remote)
-timelapse/                  # generated timelapse videos (local)
+timelapse/                  # monthly timelapse videos + state.json (remote, fetchable locally)
 ```

@@ -15,6 +15,16 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from timelapse_utils import (  # noqa: E402
+    DEFAULT_CRF,
+    DEFAULT_FPS,
+    DEFAULT_MAX_DURATION,
+    DEFAULT_MIN_DURATION,
+    DEFAULT_SCALE,
+    clamp_duration,
+)
+
 FILENAME_RE = re.compile(r"^SOHO-C3-(\d{8})-(\d{4})\.webp$")
 
 
@@ -41,8 +51,7 @@ def build_concat_file(frames: list[tuple[datetime, Path]], scale: float,
     durations = []
     for i in range(len(frames) - 1):
         delta_seconds = (frames[i + 1][0] - frames[i][0]).total_seconds()
-        duration = max(min_duration, min(max_duration, delta_seconds * scale))
-        durations.append(duration)
+        durations.append(clamp_duration(delta_seconds, scale, min_duration, max_duration))
     # last frame: same duration as the previous transition (fallback: min_duration)
     durations.append(durations[-1] if durations else min_duration)
 
@@ -59,14 +68,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, default=Path("soho_c3_images"))
     parser.add_argument("--output", type=Path, default=Path("timelapse/soho_c3_timelapse.mp4"))
-    parser.add_argument("--scale", type=float, default=1 / 1800,
+    parser.add_argument("--scale", type=float, default=DEFAULT_SCALE,
                          help="Seconds of video per second of real time (default: 30 real minutes = 1 video second)")
-    parser.add_argument("--min-duration", type=float, default=1 / 25,
+    parser.add_argument("--min-duration", type=float, default=DEFAULT_MIN_DURATION,
                          help="Minimum frame duration in seconds (default: 1/25)")
-    parser.add_argument("--max-duration", type=float, default=3.0,
+    parser.add_argument("--max-duration", type=float, default=DEFAULT_MAX_DURATION,
                          help="Maximum frame duration in seconds, caps large gaps (default: 3.0)")
-    parser.add_argument("--fps", type=int, default=30, help="Output frame rate (default: 30)")
-    parser.add_argument("--crf", type=int, default=23, help="x265 CRF value, lower = better quality (default: 23)")
+    parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="Output frame rate (default: 30)")
+    parser.add_argument("--crf", type=int, default=DEFAULT_CRF, help="x265 CRF value, lower = better quality (default: 23)")
     args = parser.parse_args()
 
     frames = parse_frames(args.input_dir)
