@@ -4,11 +4,12 @@ SSH_HOST ?= strato
 REMOTE_DIR := ~/prod/SOHO
 LOCAL_IMG_DIR := soho_c3_images
 TIMELAPSE_OUT := timelapse/soho_c3_timelapse.mp4
-TIMELAPSE_SCALE := 0.000555556
+TIMELAPSE_SCALE := 0.00001
 TIMELAPSE_MIN_DURATION := 0.04
 TIMELAPSE_MAX_DURATION := 3.0
 TIMELAPSE_FPS := 30
 TIMELAPSE_CRF := 23
+TIMELAPSE_ARGS ?=
 
 .PHONY: deploy check fetch-images fetch-timelapse timelapse
 
@@ -36,11 +37,12 @@ fetch-timelapse:
 	rsync -az --exclude 'state.json' --exclude 'tmp*/' $(SSH_HOST):$(REMOTE_DIR)/timelapse/ timelapse/
 
 timelapse: fetch-images
-	python3 scripts/make_timelapse.py \
+	pipenv run python3 scripts/make_timelapse.py \
 		--input-dir $(LOCAL_IMG_DIR) \
 		--output $(TIMELAPSE_OUT) \
 		--scale $(TIMELAPSE_SCALE) \
 		--min-duration $(TIMELAPSE_MIN_DURATION) \
 		--max-duration $(TIMELAPSE_MAX_DURATION) \
 		--fps $(TIMELAPSE_FPS) \
-		--crf $(TIMELAPSE_CRF)
+		--crf $(TIMELAPSE_CRF) \
+		$(TIMELAPSE_ARGS)

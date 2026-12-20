@@ -15,6 +15,8 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from timelapse_utils import (  # noqa: E402
     DEFAULT_CRF,
@@ -76,6 +78,8 @@ def main():
                          help="Maximum frame duration in seconds, caps large gaps (default: 3.0)")
     parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="Output frame rate (default: 30)")
     parser.add_argument("--crf", type=int, default=DEFAULT_CRF, help="x265 CRF value, lower = better quality (default: 23)")
+    parser.add_argument("--no-orbs", action="store_true",
+                         help="Don't mark visible planets with a ring and label on each frame")
     args = parser.parse_args()
 
     frames = parse_frames(args.input_dir)
@@ -84,6 +88,26 @@ def main():
         sys.exit(1)
 
     print(f"{len(frames)} frames from {frames[0][0]} to {frames[-1][0]}.")
+
+    annotate_tmp = None
+    if not args.no_orbs:
+        from planet_finder import annotate_frame, find_visible_planets_batch
+
+        with Image.open(frames[0][1]) as im:
+            img_w, img_h = im.size
+        visible_per_frame = find_visible_planets_batch([f[0] for f in frames], img_w, img_h)
+
+        if any(visible_per_frame):
+            annotate_tmp = tempfile.TemporaryDirectory(prefix="orbs_")
+            annotate_dir = Path(annotate_tmp.name)
+            resolved_frames = []
+            for (ts, path), planets in zip(frames, visible_per_frame):
+                if planets:
+                    print(f"  {path.name}: {', '.join(p[0].capitalize() for p in planets)}")
+                    resolved_frames.append((ts, annotate_frame(path, planets, annotate_dir)))
+                else:
+                    resolved_frames.append((ts, path))
+            frames = resolved_frames
 
     concat_content = build_concat_file(frames, args.scale, args.min_duration, args.max_duration)
 
@@ -107,6 +131,8 @@ def main():
         subprocess.run(cmd, check=True)
     finally:
         Path(concat_path).unlink(missing_ok=True)
+        if annotate_tmp is not None:
+            annotate_tmp.cleanup()
 
     print(f"Done: {args.output}")
 

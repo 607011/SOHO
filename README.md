@@ -32,11 +32,18 @@ image, not this project's archive.*
   equivalent: it builds one H.265/MP4 timelapse from a whole directory of
   WebP images in one go (e.g. for a custom date range or different
   parameters), using the same proportional-duration logic.
+- [planet_finder.py](planet_finder.py) computes (via `astropy`'s built-in
+  ephemeris, no network access) which planets fall within the LASCO C3
+  field of view for a given frame's timestamp, based on elongation and
+  position angle relative to the Sun. By default `scripts/make_timelapse.py`
+  draws a ring and name label ("orb") around each one found; pass
+  `--no-orbs` to skip this (and the ephemeris computation entirely).
 
 ## Requirements
 
-- Locally: Python 3, `ffmpeg` (with `libx265` and WebP support), `rsync`,
-  SSH access to the host `strato` (see `~/.ssh/config`)
+- Locally: Python 3 with `requests`, `pillow`, `astropy`, `numpy`
+  (see [Pipfile](Pipfile)), `ffmpeg` (with `libx265` and WebP support),
+  `rsync`, SSH access to the host `strato` (see `~/.ssh/config`)
 - On `strato`: Docker + Docker Compose; the user `olau` must be in the
   `docker` group (the container itself gets `ffmpeg` via the Dockerfile)
 
@@ -115,12 +122,21 @@ make timelapse TIMELAPSE_MAX_DURATION=5.0 TIMELAPSE_CRF=20
 | `TIMELAPSE_MAX_DURATION`   | maximum frame duration in seconds (caps large gaps)        | `3.0`        |
 | `TIMELAPSE_FPS`            | output frame rate                                          | `30`         |
 | `TIMELAPSE_CRF`            | x265 quality (lower = better/larger)                       | `23`         |
+| `TIMELAPSE_ARGS`           | extra flags passed through, e.g. `--no-orbs`               | *(empty)*    |
+
+To skip the planet-ring overlay (and the `astropy` ephemeris computation
+entirely):
+
+```bash
+make timelapse TIMELAPSE_ARGS=--no-orbs
+```
 
 ## Project structure
 
 ```
 latest.py                   # continuous script: downloads & archives images, extends the monthly timelapse
 timelapse_utils.py          # constants/helpers shared by latest.py and scripts/make_timelapse.py
+planet_finder.py            # identifies & marks planets visible in a frame (astropy ephemeris)
 scripts/make_timelapse.py   # batch-builds a timelapse MP4 from a directory of images
 Dockerfile                  # image for latest.py (includes ffmpeg)
 docker-compose.yml          # container operation (volumes, restart, logging)

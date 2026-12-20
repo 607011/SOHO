@@ -6,6 +6,8 @@ name = "pypi"
 [packages]
 requests = "*"
 pillow = "*"
+numpy = "*"
+astropy = "*"
 
 [dev-packages]
 
