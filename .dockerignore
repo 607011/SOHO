@@ -1,0 +1,5 @@
+soho_c3_images/
+logs/
+.git/
+__pycache__/
+*.pyc

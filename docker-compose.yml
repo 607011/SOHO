@@ -1,0 +1,15 @@
+services:
+  soho-c3-archiver:
+    build: .
+    container_name: soho-c3-archiver
+    restart: unless-stopped
+    user: "1000:1000"
+    command: ["/bin/sh", "-c", "python -u latest.py 2>&1 | tee -a /app/logs/latest.log"]
+    volumes:
+      - ./soho_c3_images:/app/soho_c3_images
+      - ./logs:/app/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
