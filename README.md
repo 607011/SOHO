@@ -42,10 +42,21 @@ image, not this project's archive.*
 
 ## Usage
 
+### Configuration
+
+The remote host name is read from `.env` (not checked in), which the
+Makefile includes automatically. Copy the example and adjust if needed:
+
+```bash
+cp .env.example .env
+```
+
+Defaults to `strato` if `.env` is missing.
+
 ### Deploying to the vServer
 
 ```bash
-make check     # checks whether Docker/Compose are present on strato
+make check     # checks whether Docker/Compose are present on the remote host
 make deploy    # syncs the project to ~/prod/SOHO and (re)starts the container
 ```
 

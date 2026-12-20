@@ -1,4 +1,6 @@
-SSH_HOST := strato
+-include .env
+
+SSH_HOST ?= strato
 REMOTE_DIR := ~/prod/SOHO
 LOCAL_IMG_DIR := soho_c3_images
 TIMELAPSE_OUT := timelapse/soho_c3_timelapse.mp4
