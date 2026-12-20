@@ -1,98 +1,98 @@
 # SOHO C3 Archiver
 
-Überwacht das aktuelle Bild der LASCO-C3-Koronagraphenkamera des
-[SOHO-Satelliten](https://soho.nascom.nasa.gov/) der NASA/ESA, archiviert
-jedes neue Bild dauerhaft als WebP und kann aus der gesammelten Bildserie
-eine Zeitraffer-Videoaufnahme erzeugen.
+Monitors the latest image from the LASCO-C3 coronagraph camera on NASA/ESA's
+[SOHO satellite](https://soho.nascom.nasa.gov/), permanently archives every
+new image as WebP, and can generate a timelapse video from the collected
+image series.
 
-![Aktuelles SOHO-C3-Bild](https://soho.nascom.nasa.gov/data/realtime/c3/1024/latest.jpg)
+![Current SOHO C3 image](https://soho.nascom.nasa.gov/data/realtime/c3/1024/latest.jpg)
 
-*Direkt vom NASA-Server eingebunden – zeigt stets das aktuelle Rohbild, nicht
-den Archivbestand dieses Projekts.*
+*Embedded directly from the NASA server – always shows the current raw
+image, not this project's archive.*
 
-## Funktionsweise
+## How it works
 
-- [latest.py](latest.py) pollt alle 5 Minuten `latest.jpg` von SOHO, erkennt
-  über `ETag`/`Last-Modified`, ob ein neues Bild vorliegt, und speichert es
-  verlustbehaftet als `.webp` unter `soho_c3_images/`. Der Dateiname enthält
-  den UTC-Zeitstempel aus dem `Last-Modified`-Header
+- [latest.py](latest.py) polls `latest.jpg` from SOHO every 5 minutes,
+  detects via `ETag`/`Last-Modified` whether a new image is available, and
+  saves it as lossy `.webp` under `soho_c3_images/`. The filename contains
+  the UTC timestamp from the `Last-Modified` header
   (`SOHO-C3-YYYYmmdd-HHMM.webp`).
-- Das Skript läuft dauerhaft (Endlosschleife) in einem Docker-Container auf
-  dem vServer `strato`, mit `restart: unless-stopped` übersteht er Reboots.
-- [scripts/make_timelapse.py](scripts/make_timelapse.py) baut aus den
-  gesammelten WebP-Bildern per `ffmpeg` eine H.265/MP4-Zeitraffer-Aufnahme.
-  Die Anzeigedauer jedes Frames ist proportional zum realen Zeitabstand zum
-  nächsten Frame (begrenzt durch Min-/Max-Werte, damit weder einzelne Frames
-  unsichtbar kurz noch große Datenlücken unerträglich lang stehen bleiben).
+- The script runs continuously (infinite loop) in a Docker container on the
+  vServer `strato`; `restart: unless-stopped` makes it survive reboots.
+- [scripts/make_timelapse.py](scripts/make_timelapse.py) builds an H.265/MP4
+  timelapse from the collected WebP images via `ffmpeg`. Each frame's
+  display duration is proportional to the real-time gap to the next frame
+  (clamped by min/max values so individual frames neither flash by
+  invisibly fast nor large data gaps stall the video for too long).
 
-## Voraussetzungen
+## Requirements
 
-- Lokal: Python 3, `ffmpeg` (mit `libx265` und WebP-Unterstützung), `rsync`,
-  SSH-Zugang zum Host `strato` (siehe `~/.ssh/config`)
-- Auf `strato`: Docker + Docker Compose, der User `olau` muss in der Gruppe
-  `docker` sein
+- Locally: Python 3, `ffmpeg` (with `libx265` and WebP support), `rsync`,
+  SSH access to the host `strato` (see `~/.ssh/config`)
+- On `strato`: Docker + Docker Compose; the user `olau` must be in the
+  `docker` group
 
-## Bedienung
+## Usage
 
-### Deployment auf den vServer
+### Deploying to the vServer
 
 ```bash
-make check     # prüft, ob Docker/Compose auf strato vorhanden sind
-make deploy    # synct das Projekt nach ~/prod/SOHO und startet den Container (neu)
+make check     # checks whether Docker/Compose are present on strato
+make deploy    # syncs the project to ~/prod/SOHO and (re)starts the container
 ```
 
-`deploy` ruft `check` automatisch vorher auf. Lokale Bild- und Log-Ordner
-werden beim Sync nicht angefasst/gelöscht.
+`deploy` automatically runs `check` first. The local image and log
+directories are left untouched by the sync.
 
-### Logs auf dem Server verfolgen
+### Following logs on the server
 
-Der Container schreibt seine Ausgabe sowohl ins Docker-Log als auch nach
-`~/prod/SOHO/logs/latest.log` (Volume-Mount). Live mitlesen, ohne sich
-einzuloggen:
+The container writes its output both to the Docker log and to
+`~/prod/SOHO/logs/latest.log` (volume mount). Follow it live without
+logging in:
 
 ```bash
 ssh strato 'tail -f ~/prod/SOHO/logs/latest.log'
 ```
 
-Alternativ über Docker direkt auf dem Server:
+Alternatively via Docker directly on the server:
 
 ```bash
 ssh strato 'cd ~/prod/SOHO && docker compose logs -f'
 ```
 
-### Zeitraffer erzeugen
+### Generating a timelapse
 
 ```bash
 make timelapse
 ```
 
-Holt zunächst per `rsync` alle Bilder von `strato` nach `soho_c3_images/`
-(Target `fetch-images`) und erzeugt anschließend
+First fetches all images from `strato` into `soho_c3_images/` via `rsync`
+(target `fetch-images`), then generates
 `timelapse/soho_c3_timelapse.mp4`.
 
-Parameter lassen sich ohne Code-Änderung überschreiben, z. B.:
+Parameters can be overridden without changing any code, e.g.:
 
 ```bash
 make timelapse TIMELAPSE_MAX_DURATION=5.0 TIMELAPSE_CRF=20
 ```
 
-| Variable                   | Bedeutung                                              | Default      |
-|----------------------------|---------------------------------------------------------|--------------|
-| `TIMELAPSE_SCALE`          | Sekunden Video pro Sekunde Realzeit                      | `0.000555556` (30 Realminuten = 1 Videosekunde) |
-| `TIMELAPSE_MIN_DURATION`   | minimale Frame-Dauer in Sekunden                         | `0.04`       |
-| `TIMELAPSE_MAX_DURATION`   | maximale Frame-Dauer in Sekunden (deckelt große Lücken)  | `3.0`        |
-| `TIMELAPSE_FPS`            | Ausgabe-Framerate                                        | `30`         |
-| `TIMELAPSE_CRF`            | x265-Qualität (niedriger = besser/größer)                | `23`         |
+| Variable                   | Meaning                                                  | Default      |
+|----------------------------|-----------------------------------------------------------|--------------|
+| `TIMELAPSE_SCALE`          | seconds of video per second of real time                  | `0.000555556` (30 real minutes = 1 video second) |
+| `TIMELAPSE_MIN_DURATION`   | minimum frame duration in seconds                          | `0.04`       |
+| `TIMELAPSE_MAX_DURATION`   | maximum frame duration in seconds (caps large gaps)        | `3.0`        |
+| `TIMELAPSE_FPS`            | output frame rate                                          | `30`         |
+| `TIMELAPSE_CRF`            | x265 quality (lower = better/larger)                       | `23`         |
 
-## Projektstruktur
+## Project structure
 
 ```
-latest.py                   # Dauerlauf-Skript: lädt & archiviert Bilder
-scripts/make_timelapse.py   # erzeugt die Zeitraffer-MP4
-Dockerfile                  # Image für latest.py
-docker-compose.yml          # Container-Betrieb (Volumes, Restart, Logging)
+latest.py                   # continuous script: downloads & archives images
+scripts/make_timelapse.py   # generates the timelapse MP4
+Dockerfile                  # image for latest.py
+docker-compose.yml          # container operation (volumes, restart, logging)
 Makefile                    # deploy, check, fetch-images, timelapse
-soho_c3_images/             # archivierte WebP-Bilder (lokal & remote)
-logs/                       # Ausgabe des Skripts als Datei (remote)
-timelapse/                  # generierte Zeitraffer-Videos (lokal)
+soho_c3_images/             # archived WebP images (local & remote)
+logs/                       # script output as a file (remote)
+timelapse/                  # generated timelapse videos (local)
 ```

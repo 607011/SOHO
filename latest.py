@@ -11,12 +11,12 @@ from PIL import Image
 
 URL = "https://soho.nascom.nasa.gov/data/realtime/c3/1024/latest.jpg"
 OUTPUT_DIR = Path("./soho_c3_images")
-CHECK_INTERVAL_SECONDS = 300  # alle 5 Minuten prüfen
+CHECK_INTERVAL_SECONDS = 300  # check every 5 minutes
 WEBP_QUALITY = 85
 
 
 def get_utc_timestamp(response: requests.Response) -> datetime:
-    """Liest den Last-Modified-Header als UTC-Datetime aus, fallback auf jetzt."""
+    """Reads the Last-Modified header as a UTC datetime, falling back to now."""
     last_modified = response.headers.get("Last-Modified")
     if last_modified:
         try:
@@ -35,7 +35,7 @@ def main():
     etag = None
     last_modified = None
 
-    print(f"Starte Überwachung von {URL} (Intervall: {CHECK_INTERVAL_SECONDS}s)...")
+    print(f"Starting monitoring of {URL} (interval: {CHECK_INTERVAL_SECONDS}s)...")
 
     while True:
         headers = {}
@@ -48,7 +48,7 @@ def main():
             response = session.get(URL, headers=headers, timeout=30)
 
             if response.status_code == 304:
-                print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Keine Änderung.")
+                print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] No change.")
             elif response.status_code == 200:
                 etag = response.headers.get("ETag")
                 last_modified = response.headers.get("Last-Modified")
@@ -60,14 +60,14 @@ def main():
                 if not filepath.exists():
                     img = Image.open(io.BytesIO(response.content))
                     img.save(filepath, format="WEBP", quality=WEBP_QUALITY)
-                    print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Gespeichert: {filepath}")
+                    print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Saved: {filepath}")
                 else:
-                    print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Datei {filename} existiert bereits.")
+                    print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] File {filename} already exists.")
             else:
-                print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Unerwarteter HTTP-Status: {response.status_code}")
+                print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Unexpected HTTP status: {response.status_code}")
 
         except requests.RequestException as e:
-            print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Netzwerkfehler: {e}")
+            print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Network error: {e}")
 
         time.sleep(CHECK_INTERVAL_SECONDS)
 
@@ -76,4 +76,4 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\nBeendet.")
+        print("\nStopped.")

@@ -11,8 +11,8 @@ TIMELAPSE_CRF := 23
 .PHONY: deploy check fetch-images timelapse
 
 check:
-	ssh $(SSH_HOST) 'command -v docker >/dev/null 2>&1 && echo "docker: ok" || echo "docker: FEHLT"'
-	ssh $(SSH_HOST) 'docker compose version >/dev/null 2>&1 && echo "docker compose: ok" || echo "docker compose: FEHLT"'
+	ssh $(SSH_HOST) 'command -v docker >/dev/null 2>&1 && echo "docker: ok" || echo "docker: MISSING"'
+	ssh $(SSH_HOST) 'docker compose version >/dev/null 2>&1 && echo "docker compose: ok" || echo "docker compose: MISSING"'
 
 deploy: check
 	ssh $(SSH_HOST) 'mkdir -p $(REMOTE_DIR)'

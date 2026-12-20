@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Baut aus den SOHO-C3-WebP-Einzelbildern eine Zeitraffer-MP4 (H.265).
+Builds an H.265 timelapse MP4 from the individual SOHO-C3 WebP frames.
 
-Die Anzeigedauer jedes Frames im Video ist proportional zum realen
-Zeitabstand zum nächsten Frame (aus dem Dateinamen SOHO-C3-YYYYmmdd-HHMM.webp),
-begrenzt durch --min-duration/--max-duration.
+Each frame's display duration in the video is proportional to the real-time
+gap to the next frame (taken from the filename SOHO-C3-YYYYmmdd-HHMM.webp),
+clamped by --min-duration/--max-duration.
 """
 
 import argparse
@@ -31,7 +31,7 @@ def parse_frames(input_dir: Path) -> list[tuple[datetime, Path]]:
 
 
 def escape_concat_path(path: Path) -> str:
-    # ffmpeg concat-Format: Pfad in einfachen Anführungszeichen, ' selbst escapen
+    # ffmpeg concat format: path in single quotes, escape ' itself
     return str(path.resolve()).replace("'", "'\\''")
 
 
@@ -43,13 +43,13 @@ def build_concat_file(frames: list[tuple[datetime, Path]], scale: float,
         delta_seconds = (frames[i + 1][0] - frames[i][0]).total_seconds()
         duration = max(min_duration, min(max_duration, delta_seconds * scale))
         durations.append(duration)
-    # letzter Frame: gleiche Dauer wie der vorletzte Übergang (Fallback: min_duration)
+    # last frame: same duration as the previous transition (fallback: min_duration)
     durations.append(durations[-1] if durations else min_duration)
 
     for (_, path), duration in zip(frames, durations):
         lines.append(f"file '{escape_concat_path(path)}'")
         lines.append(f"duration {duration:.6f}")
-    # ffmpeg-Quirk: letzte duration wird ignoriert, letzte Datei muss wiederholt werden
+    # ffmpeg quirk: the last duration is ignored, so the last file must be repeated
     lines.append(f"file '{escape_concat_path(frames[-1][1])}'")
 
     return "\n".join(lines) + "\n"
@@ -60,21 +60,21 @@ def main():
     parser.add_argument("--input-dir", type=Path, default=Path("soho_c3_images"))
     parser.add_argument("--output", type=Path, default=Path("timelapse/soho_c3_timelapse.mp4"))
     parser.add_argument("--scale", type=float, default=1 / 1800,
-                         help="Sekunden Video pro Sekunde Realzeit (Default: 30 Realminuten = 1 Videosekunde)")
+                         help="Seconds of video per second of real time (default: 30 real minutes = 1 video second)")
     parser.add_argument("--min-duration", type=float, default=1 / 25,
-                         help="Minimale Frame-Dauer in Sekunden (Default: 1/25)")
+                         help="Minimum frame duration in seconds (default: 1/25)")
     parser.add_argument("--max-duration", type=float, default=3.0,
-                         help="Maximale Frame-Dauer in Sekunden, begrenzt große Lücken (Default: 3.0)")
-    parser.add_argument("--fps", type=int, default=30, help="Ausgabe-Framerate (Default: 30)")
-    parser.add_argument("--crf", type=int, default=23, help="x265 CRF-Wert, niedriger = bessere Qualität (Default: 23)")
+                         help="Maximum frame duration in seconds, caps large gaps (default: 3.0)")
+    parser.add_argument("--fps", type=int, default=30, help="Output frame rate (default: 30)")
+    parser.add_argument("--crf", type=int, default=23, help="x265 CRF value, lower = better quality (default: 23)")
     args = parser.parse_args()
 
     frames = parse_frames(args.input_dir)
     if len(frames) < 2:
-        print(f"Zu wenige passende Frames in {args.input_dir} gefunden ({len(frames)}).", file=sys.stderr)
+        print(f"Too few matching frames found in {args.input_dir} ({len(frames)}).", file=sys.stderr)
         sys.exit(1)
 
-    print(f"{len(frames)} Frames von {frames[0][0]} bis {frames[-1][0]}.")
+    print(f"{len(frames)} frames from {frames[0][0]} to {frames[-1][0]}.")
 
     concat_content = build_concat_file(frames, args.scale, args.min_duration, args.max_duration)
 
@@ -94,12 +94,12 @@ def main():
             "-movflags", "+faststart",
             str(args.output),
         ]
-        print("Starte ffmpeg:", " ".join(cmd))
+        print("Starting ffmpeg:", " ".join(cmd))
         subprocess.run(cmd, check=True)
     finally:
         Path(concat_path).unlink(missing_ok=True)
 
-    print(f"Fertig: {args.output}")
+    print(f"Done: {args.output}")
 
 
 if __name__ == "__main__":
