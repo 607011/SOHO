@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Builds an H.265 timelapse MP4 from the individual SOHO-C3 frames (.jpg, and
-.webp for frames archived before the switch away from that format).
+Builds an H.265 (or H.266, see --codec) timelapse MP4 from the individual
+SOHO-C3 frames (.jpg, and .webp for frames archived before the switch away
+from that format).
 
 Each frame's display duration in the video is proportional to the real-time
 gap to the next frame (taken from the filename SOHO-C3-YYYYmmdd-HHMM.<ext>),
@@ -20,12 +21,16 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from timelapse_utils import (  # noqa: E402
+    CODECS,
+    DEFAULT_CODEC,
     DEFAULT_CRF,
     DEFAULT_FPS,
     DEFAULT_MAX_DURATION,
     DEFAULT_MIN_DURATION,
     DEFAULT_SCALE,
+    check_encoder_available,
     clamp_duration,
+    codec_video_args,
 )
 
 FILENAME_RE = re.compile(r"^SOHO-C3-(\d{8})-(\d{4})\.(jpg|webp)$")
@@ -80,10 +85,17 @@ def main():
     parser.add_argument("--max-duration", type=float, default=DEFAULT_MAX_DURATION,
                          help="Maximum frame duration in seconds, caps large gaps (default: 3.0)")
     parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="Output frame rate (default: 30)")
-    parser.add_argument("--crf", type=int, default=DEFAULT_CRF, help="x265 CRF value, lower = better quality (default: 23)")
+    parser.add_argument("--crf", type=int, default=DEFAULT_CRF, help="x265/vvenc CRF value, lower = better quality (default: 23)")
+    parser.add_argument("--codec", choices=sorted(CODECS), default=DEFAULT_CODEC, help=f"Video codec (default: {DEFAULT_CODEC})")
     parser.add_argument("--no-labels", action="store_true",
                          help="Don't mark visible planets with a ring and label on each frame")
     args = parser.parse_args()
+
+    try:
+        check_encoder_available(args.codec)
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
     frames = parse_frames(args.input_dir)
     if len(frames) < 2:
@@ -126,7 +138,7 @@ def main():
             "-f", "concat", "-safe", "0", "-i", concat_path,
             "-fps_mode", "cfr", "-r", str(args.fps),
             "-pix_fmt", "yuv420p",
-            "-c:v", "libx265", "-crf", str(args.crf), "-tag:v", "hvc1",
+            *codec_video_args(args.codec, args.crf),
             "-movflags", "+faststart",
             str(args.output),
         ]

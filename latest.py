@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -13,11 +14,14 @@ from pathlib import Path
 import requests
 
 from timelapse_utils import (
+    DEFAULT_CODEC,
     DEFAULT_CRF,
     DEFAULT_FPS,
     DEFAULT_ROTATION,
     DEFAULT_SCALE,
+    check_encoder_available,
     clamp_duration,
+    codec_video_args,
     parse_rotation_period,
     rotation_bucket_label,
 )
@@ -31,6 +35,7 @@ CHECK_INTERVAL_SECONDS = 300  # check every 5 minutes
 # Configurable via .env (see docker-compose.yml's env_file)
 TIMELAPSE_SCALE = float(os.environ.get("TIMELAPSE_SCALE") or DEFAULT_SCALE)
 TIMELAPSE_ROTATION = parse_rotation_period(os.environ.get("TIMELAPSE_ROTATION") or DEFAULT_ROTATION)
+TIMELAPSE_CODEC = os.environ.get("TIMELAPSE_CODEC") or DEFAULT_CODEC
 
 
 def get_utc_timestamp(response: requests.Response) -> datetime:
@@ -67,7 +72,7 @@ def encode_single_frame_clip(image_path: Path, duration: float, output_path: Pat
             "-loop", "1", "-framerate", str(DEFAULT_FPS), "-t", f"{duration:.6f}",
             "-i", str(image_path),
             "-pix_fmt", "yuv420p",
-            "-c:v", "libx265", "-crf", str(DEFAULT_CRF), "-tag:v", "hvc1",
+            *codec_video_args(TIMELAPSE_CODEC, DEFAULT_CRF),
             "-movflags", "+faststart",
             str(output_path),
         ],
@@ -103,6 +108,12 @@ def append_frame_to_video(image_path: Path, ts: datetime, duration: float) -> No
 
 
 def main():
+    try:
+        check_encoder_available(TIMELAPSE_CODEC)
+    except (ValueError, RuntimeError, subprocess.CalledProcessError, FileNotFoundError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     TIMELAPSE_DIR.mkdir(parents=True, exist_ok=True)
     session = requests.Session()

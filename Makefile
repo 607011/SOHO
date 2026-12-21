@@ -9,6 +9,7 @@ TIMELAPSE_MIN_DURATION ?= 0.04
 TIMELAPSE_MAX_DURATION ?= 3.0
 TIMELAPSE_FPS ?= 30
 TIMELAPSE_CRF ?= 23
+TIMELAPSE_CODEC ?= hevc
 TIMELAPSE_ARGS ?=
 
 .PHONY: deploy check fetch-images fetch-timelapse timelapse
@@ -45,4 +46,5 @@ timelapse: fetch-images
 		--max-duration $(TIMELAPSE_MAX_DURATION) \
 		--fps $(TIMELAPSE_FPS) \
 		--crf $(TIMELAPSE_CRF) \
+		--codec $(TIMELAPSE_CODEC) \
 		$(TIMELAPSE_ARGS)

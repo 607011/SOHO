@@ -73,12 +73,22 @@ cp .env.example .env
 | `TIMELAPSE_MIN_DURATION`  | minimum frame duration in seconds                                | `0.04`  | batch only |
 | `TIMELAPSE_MAX_DURATION`  | maximum frame duration in seconds (caps large gaps)              | `3.0`   | batch only |
 | `TIMELAPSE_FPS`           | output frame rate                                                | `30`    | batch only |
-| `TIMELAPSE_CRF`           | x265 quality (lower = better/larger)                             | `23`    | batch only |
+| `TIMELAPSE_CRF`           | x265/vvenc quality (lower = better/larger)                       | `23`    | live + batch |
+| `TIMELAPSE_CODEC`         | video codec: `hevc` (H.265) or `vvc` (H.266, needs a custom-built ffmpeg, see below) | `hevc` | live + batch |
 
 "live" is the video `latest.py` continuously appends to on the server;
 "batch" is `make timelapse` (below). All default to the values above if
 `.env` is missing or a variable is unset. Redeploy (`make deploy`) after
 changing a live-affecting variable so the running container picks it up.
+
+`TIMELAPSE_CODEC=vvc` (H.266) is offered for the future rather than as a
+practical choice today: almost no ffmpeg build includes `libvvenc` (it's
+not in the Debian package the Dockerfile installs, nor in Homebrew's), and
+essentially nothing can play VVC back yet (no browser, no QuickTime, no
+hardware decoders). Both `latest.py` and `scripts/make_timelapse.py` check
+on startup whether the configured codec's encoder is actually available
+and exit with a clear error if not, rather than failing deep inside
+ffmpeg.
 
 ### Deploying to the vServer
 
