@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Builds an H.265 timelapse MP4 from the individual SOHO-C3 JPEG frames.
+Builds an H.265 timelapse MP4 from the individual SOHO-C3 frames (.jpg, and
+.webp for frames archived before the switch away from that format).
 
 Each frame's display duration in the video is proportional to the real-time
-gap to the next frame (taken from the filename SOHO-C3-YYYYmmdd-HHMM.jpg),
+gap to the next frame (taken from the filename SOHO-C3-YYYYmmdd-HHMM.<ext>),
 clamped by --min-duration/--max-duration.
 """
 
@@ -27,19 +28,21 @@ from timelapse_utils import (  # noqa: E402
     clamp_duration,
 )
 
-FILENAME_RE = re.compile(r"^SOHO-C3-(\d{8})-(\d{4})\.jpg$")
+FILENAME_RE = re.compile(r"^SOHO-C3-(\d{8})-(\d{4})\.(jpg|webp)$")
 
 
 def parse_frames(input_dir: Path) -> list[tuple[datetime, Path]]:
-    frames = []
-    for path in sorted(input_dir.glob("SOHO-C3-*.jpg")):
+    # prefer .jpg over .webp when both exist for the same timestamp (can
+    # happen right around the switch from one format to the other)
+    by_ts: dict[datetime, Path] = {}
+    for path in sorted(input_dir.glob("SOHO-C3-*.*")):
         m = FILENAME_RE.match(path.name)
         if not m:
             continue
         ts = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M")
-        frames.append((ts, path))
-    frames.sort(key=lambda f: f[0])
-    return frames
+        if ts not in by_ts or (by_ts[ts].suffix == ".webp" and path.suffix == ".jpg"):
+            by_ts[ts] = path
+    return sorted(by_ts.items())
 
 
 def escape_concat_path(path: Path) -> str:
