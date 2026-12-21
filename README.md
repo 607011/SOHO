@@ -51,6 +51,14 @@ image, not this project's archive.*
   details and a known blind spot around slow-moving sources). Candidates
   are labeled "Comet?" by `scripts/make_timelapse.py`; pass `--no-comets`
   to skip this.
+- Both labels default to being drawn directly into each frame
+  (`--label-method=burnin`). Pass `--label-method=png_overlay` instead to
+  leave the video frames untouched and write a separate transparent PNG per
+  frame (just the markers/text, everything else alpha 0) into a
+  `<output>_overlay/` directory next to the output video - useful for
+  compositing the labels back in later, or keeping them as a toggleable
+  layer (e.g. for the gallery page idea in [CLAUDE.md](CLAUDE.md)) instead
+  of baking them permanently into the footage.
 
 ## Requirements
 
@@ -158,11 +166,14 @@ make timelapse TIMELAPSE_MAX_DURATION=5.0 TIMELAPSE_CRF=20
 
 There's also `TIMELAPSE_ARGS` for extra flags passed straight through to
 `scripts/make_timelapse.py`, e.g. `--no-labels` to skip the planet-label
-overlay (and the `astropy` ephemeris computation entirely), or
-`--no-comets` to skip the comet-candidate heuristic:
+overlay (and the `astropy` ephemeris computation entirely), `--no-comets`
+to skip the comet-candidate heuristic, or `--label-method=png_overlay` to
+write labels as a separate transparent PNG sequence instead of burning
+them into the frames:
 
 ```bash
 make timelapse TIMELAPSE_ARGS="--no-labels --no-comets"
+make timelapse TIMELAPSE_ARGS=--label-method=png_overlay
 ```
 
 ## Project structure

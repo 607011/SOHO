@@ -203,15 +203,21 @@ def find_comet_candidates_batch(
     return per_frame_candidates
 
 
+def draw_labels(draw: ImageDraw.ImageDraw, candidates: list[tuple[float, float]], font: ImageFont.ImageFont) -> None:
+    """Draws a 'Comet?' label near each candidate position onto an existing
+    drawing context. Shared by annotate_frame (burn-in) and the png_overlay
+    label method in scripts/make_timelapse.py."""
+    for x, y in candidates:
+        draw.text((x + LABEL_OFFSET_PX, y - LABEL_OFFSET_PX), LABEL_TEXT, fill=LABEL_COLOR, font=font)
+
+
 def annotate_frame(image_path: Path, candidates: list[tuple[float, float]], out_dir: Path) -> Path:
-    """Draws a 'Comet?' label near each candidate position, saving the
-    result into out_dir under the original filename."""
+    """Draws a 'Comet?' label near each candidate position directly into the
+    frame, saving the result into out_dir under the original filename."""
     img = Image.open(image_path).convert("RGB")
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default(size=LABEL_FONT_SIZE)
-
-    for x, y in candidates:
-        draw.text((x + LABEL_OFFSET_PX, y - LABEL_OFFSET_PX), LABEL_TEXT, fill=LABEL_COLOR, font=font)
+    draw_labels(draw, candidates, font)
 
     out_path = out_dir / image_path.name
     img.save(out_path, format="JPEG", quality=95)

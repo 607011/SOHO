@@ -17,7 +17,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from timelapse_utils import (  # noqa: E402
@@ -91,6 +91,11 @@ def main():
                          help="Don't mark visible planets with a label on each frame")
     parser.add_argument("--no-comets", action="store_true",
                          help="Don't flag comet candidates (bright, moving point sources) on each frame")
+    parser.add_argument("--label-method", choices=["burnin", "png_overlay"], default="burnin",
+                         help="How to draw planet/comet labels: burnin draws them directly into each "
+                              "frame (default); png_overlay leaves the video frames untouched and "
+                              "instead writes a separate transparent PNG per frame (markers/text only) "
+                              "next to the output file")
     args = parser.parse_args()
 
     try:
@@ -130,24 +135,51 @@ def main():
         import comet_finder
         import planet_finder
 
-        annotate_tmp = tempfile.TemporaryDirectory(prefix="annotate_")
-        annotate_dir = Path(annotate_tmp.name)
-        resolved_frames = []
-        for idx, (ts, path) in enumerate(frames):
-            planets = planets_per_frame[idx] if planets_per_frame is not None else []
-            comets = comets_per_frame[idx] if comets_per_frame is not None else []
-            current_path = path
-            notes = []
-            if planets:
-                notes.append(", ".join(p[0].capitalize() for p in planets))
-                current_path = planet_finder.annotate_frame(current_path, planets, annotate_dir)
-            if comets:
-                notes.append(f"{len(comets)} comet candidate(s)")
-                current_path = comet_finder.annotate_frame(current_path, comets, annotate_dir)
-            if notes:
+        if args.label_method == "burnin":
+            annotate_tmp = tempfile.TemporaryDirectory(prefix="annotate_")
+            annotate_dir = Path(annotate_tmp.name)
+            resolved_frames = []
+            for idx, (ts, path) in enumerate(frames):
+                planets = planets_per_frame[idx] if planets_per_frame is not None else []
+                comets = comets_per_frame[idx] if comets_per_frame is not None else []
+                current_path = path
+                notes = []
+                if planets:
+                    notes.append(", ".join(p[0].capitalize() for p in planets))
+                    current_path = planet_finder.annotate_frame(current_path, planets, annotate_dir)
+                if comets:
+                    notes.append(f"{len(comets)} comet candidate(s)")
+                    current_path = comet_finder.annotate_frame(current_path, comets, annotate_dir)
+                if notes:
+                    print(f"  {path.name}: {'; '.join(notes)}")
+                resolved_frames.append((ts, current_path))
+            frames = resolved_frames
+        else:  # png_overlay: video frames stay untouched, labels go into a separate PNG sequence
+            overlay_dir = args.output.with_name(args.output.stem + "_overlay")
+            overlay_dir.mkdir(parents=True, exist_ok=True)
+            with Image.open(frames[0][1]) as im:
+                size = im.size
+            planet_font = ImageFont.load_default(size=planet_finder.LABEL_FONT_SIZE)
+            comet_font = ImageFont.load_default(size=comet_finder.LABEL_FONT_SIZE)
+            overlay_count = 0
+            for idx, (ts, path) in enumerate(frames):
+                planets = planets_per_frame[idx] if planets_per_frame is not None else []
+                comets = comets_per_frame[idx] if comets_per_frame is not None else []
+                if not planets and not comets:
+                    continue
+                overlay = Image.new("RGBA", size, (0, 0, 0, 0))
+                draw = ImageDraw.Draw(overlay)
+                notes = []
+                if planets:
+                    notes.append(", ".join(p[0].capitalize() for p in planets))
+                    planet_finder.draw_labels(draw, planets, planet_font)
+                if comets:
+                    notes.append(f"{len(comets)} comet candidate(s)")
+                    comet_finder.draw_labels(draw, comets, comet_font)
+                overlay.save(overlay_dir / f"{path.stem}.png")
+                overlay_count += 1
                 print(f"  {path.name}: {'; '.join(notes)}")
-            resolved_frames.append((ts, current_path))
-        frames = resolved_frames
+            print(f"{overlay_count} overlay PNG(s) written to {overlay_dir}")
 
     concat_content = build_concat_file(frames, args.scale, args.min_duration, args.max_duration)
 

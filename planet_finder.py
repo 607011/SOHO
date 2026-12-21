@@ -53,16 +53,22 @@ def find_visible_planets_batch(timestamps: list[datetime], width: int, height: i
     return per_frame
 
 
+def draw_labels(draw: ImageDraw.ImageDraw, planets: list[tuple[str, float, float]], font: ImageFont.ImageFont) -> None:
+    """Draws a name label near each given planet position onto an existing
+    drawing context (no ring, since the computed position is only
+    approximate). Shared by annotate_frame (burn-in) and the png_overlay
+    label method in scripts/make_timelapse.py."""
+    for name, x, y in planets:
+        draw.text((x + LABEL_OFFSET_PX, y - LABEL_OFFSET_PX), name.capitalize(), fill=LABEL_COLOR, font=font)
+
+
 def annotate_frame(image_path: Path, planets: list[tuple[str, float, float]], out_dir: Path) -> Path:
-    """Draws a name label near each given planet position (no ring, since the
-    computed position is only approximate), saving the result into out_dir
-    under the original filename."""
+    """Draws a name label near each given planet position directly into the
+    frame, saving the result into out_dir under the original filename."""
     img = Image.open(image_path).convert("RGB")
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default(size=LABEL_FONT_SIZE)
-
-    for name, x, y in planets:
-        draw.text((x + LABEL_OFFSET_PX, y - LABEL_OFFSET_PX), name.capitalize(), fill=LABEL_COLOR, font=font)
+    draw_labels(draw, planets, font)
 
     out_path = out_dir / image_path.name
     img.save(out_path, format="JPEG", quality=95)
