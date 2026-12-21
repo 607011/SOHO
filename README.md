@@ -55,25 +55,30 @@ image, not this project's archive.*
 
 ### Configuration
 
-The remote host name, and the live timelapse's video scale and rotation
-period, are read from `.env` (not checked in): the Makefile includes it
-automatically for local commands, and `docker-compose.yml` passes it into
-the container (`env_file`) for `latest.py`. Copy the example and adjust if
-needed:
+Everything configurable is read from `.env` (not checked in): the Makefile
+includes it automatically (as defaults — `?=` — so `make timelapse
+VAR=...` can still override per invocation), and `docker-compose.yml`
+passes it into the container (`env_file`) for `latest.py`. Copy the
+example and adjust if needed:
 
 ```bash
 cp .env.example .env
 ```
 
-| Variable            | Meaning                                                              | Default |
-|----------------------|-----------------------------------------------------------------------|---------|
-| `SSH_HOST`           | remote host for `make deploy`/`check`/`fetch-*`                       | `strato` |
-| `TIMELAPSE_SCALE`    | seconds of live-timelapse video per second of real time               | `0.0000231481` (12h = 1s) |
-| `TIMELAPSE_ROTATION` | rotation period for the live timelapse video: `<N>d`, `<N>m`, `<N>y`, or `inf` for a single ever-growing file | `1m` |
+| Variable                 | Meaning                                                      | Default | Affects |
+|---------------------------|-----------------------------------------------------------------|---------|---------|
+| `SSH_HOST`                | remote host for `make deploy`/`check`/`fetch-*`                  | `strato` | Makefile |
+| `TIMELAPSE_SCALE`         | seconds of video per second of real time                        | `0.0000231481` (12h = 1s) | live + batch |
+| `TIMELAPSE_ROTATION`      | rotation period for the live timelapse video: `<N>d`, `<N>m`, `<N>y`, or `inf` for a single ever-growing file | `1m` | live only |
+| `TIMELAPSE_MIN_DURATION`  | minimum frame duration in seconds                                | `0.04`  | batch only |
+| `TIMELAPSE_MAX_DURATION`  | maximum frame duration in seconds (caps large gaps)              | `3.0`   | batch only |
+| `TIMELAPSE_FPS`           | output frame rate                                                | `30`    | batch only |
+| `TIMELAPSE_CRF`           | x265 quality (lower = better/larger)                             | `23`    | batch only |
 
-All default to the values above if `.env` is missing or a variable is
-unset. Redeploy (`make deploy`) after changing `TIMELAPSE_SCALE` or
-`TIMELAPSE_ROTATION` so the running container picks them up.
+"live" is the video `latest.py` continuously appends to on the server;
+"batch" is `make timelapse` (below). All default to the values above if
+`.env` is missing or a variable is unset. Redeploy (`make deploy`) after
+changing a live-affecting variable so the running container picks it up.
 
 ### Deploying to the vServer
 
@@ -123,27 +128,18 @@ make timelapse
 First fetches all images from `strato` into `soho_c3_images/` via `rsync`
 (target `fetch-images`), then builds
 `timelapse/soho_c3_timelapse.mp4` in one pass — useful for a custom date
-range or different parameters than the live-generated videos. These
-`TIMELAPSE_*` Makefile variables are independent of the `.env` ones above
-(which only configure the live, server-side video).
-
-Parameters can be overridden without changing any code, e.g.:
+range or different parameters than the live-generated videos. Reads the
+same `TIMELAPSE_*` defaults from `.env` as the table above
+(`TIMELAPSE_ROTATION` excepted, which doesn't apply here), and can be
+overridden per invocation without changing any code or `.env`, e.g.:
 
 ```bash
 make timelapse TIMELAPSE_MAX_DURATION=5.0 TIMELAPSE_CRF=20
 ```
 
-| Variable                   | Meaning                                                  | Default      |
-|----------------------------|-----------------------------------------------------------|--------------|
-| `TIMELAPSE_SCALE`          | seconds of video per second of real time                  | `0.0000115741` (1 video second = 1 real time day) |
-| `TIMELAPSE_MIN_DURATION`   | minimum frame duration in seconds                          | `0.04`       |
-| `TIMELAPSE_MAX_DURATION`   | maximum frame duration in seconds (caps large gaps)        | `3.0`        |
-| `TIMELAPSE_FPS`            | output frame rate                                          | `30`         |
-| `TIMELAPSE_CRF`            | x265 quality (lower = better/larger)                       | `23`         |
-| `TIMELAPSE_ARGS`           | extra flags passed through, e.g. `--no-labels`               | *(empty)*    |
-
-To skip the planet-ring overlay (and the `astropy` ephemeris computation
-entirely):
+There's also `TIMELAPSE_ARGS` for extra flags passed straight through to
+`scripts/make_timelapse.py`, e.g. `--no-labels` to skip the planet-label
+overlay (and the `astropy` ephemeris computation entirely):
 
 ```bash
 make timelapse TIMELAPSE_ARGS=--no-labels
