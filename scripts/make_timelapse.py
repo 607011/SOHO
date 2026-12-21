@@ -55,16 +55,19 @@ def escape_concat_path(path: Path) -> str:
     return str(path.resolve()).replace("'", "'\\''")
 
 
-def build_concat_file(frames: list[tuple[datetime, Path]], scale: float,
-                       min_duration: float, max_duration: float) -> str:
-    lines = []
+def compute_frame_durations(frames: list[tuple[datetime, Path]], scale: float,
+                             min_duration: float, max_duration: float) -> list[float]:
     durations = []
     for i in range(len(frames) - 1):
         delta_seconds = (frames[i + 1][0] - frames[i][0]).total_seconds()
         durations.append(clamp_duration(delta_seconds, scale, min_duration, max_duration))
     # last frame: same duration as the previous transition (fallback: min_duration)
     durations.append(durations[-1] if durations else min_duration)
+    return durations
 
+
+def build_concat_file(frames: list[tuple[datetime, Path]], durations: list[float]) -> str:
+    lines = []
     for (_, path), duration in zip(frames, durations):
         lines.append(f"file '{escape_concat_path(path)}'")
         lines.append(f"duration {duration:.6f}")
@@ -72,6 +75,55 @@ def build_concat_file(frames: list[tuple[datetime, Path]], scale: float,
     lines.append(f"file '{escape_concat_path(frames[-1][1])}'")
 
     return "\n".join(lines) + "\n"
+
+
+def format_srt_timestamp(seconds: float) -> str:
+    whole = int(seconds)
+    millis = round((seconds - whole) * 1000)
+    if millis >= 1000:  # rounding can carry into the next second
+        whole += 1
+        millis -= 1000
+    hours, rem = divmod(whole, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def build_subtitle_file(
+    durations: list[float],
+    planets_per_frame: list[list[tuple[str, float, float]]] | None,
+    comets_per_frame: list[list[tuple[float, float]]] | None,
+) -> tuple[str | None, int]:
+    """Builds an SRT subtitle track, timed to match the video's own frame
+    durations, with one entry per frame that has a planet or comet note.
+    Returns (None, 0) if there's nothing to say.
+
+    mov_text (the MP4 soft-subtitle codec most players understand) has no
+    real concept of per-object pixel positioning - this is a textual note
+    per frame, not a label pinned to each planet/comet's position."""
+    entries = []
+    t = 0.0
+    for idx, duration in enumerate(durations):
+        notes = []
+        planets = planets_per_frame[idx] if planets_per_frame is not None else []
+        comets = comets_per_frame[idx] if comets_per_frame is not None else []
+        if planets:
+            notes.append(", ".join(p[0].capitalize() for p in planets))
+        if comets:
+            notes.append(f"{len(comets)} comet candidate(s)")
+        if notes:
+            entries.append((t, t + duration, "; ".join(notes)))
+        t += duration
+
+    if not entries:
+        return None, 0
+
+    lines = []
+    for i, (start, end, text) in enumerate(entries, start=1):
+        lines.append(str(i))
+        lines.append(f"{format_srt_timestamp(start)} --> {format_srt_timestamp(end)}")
+        lines.append(text)
+        lines.append("")
+    return "\n".join(lines), len(entries)
 
 
 def main():
@@ -91,11 +143,14 @@ def main():
                          help="Don't mark visible planets with a label on each frame")
     parser.add_argument("--no-comets", action="store_true",
                          help="Don't flag comet candidates (bright, moving point sources) on each frame")
-    parser.add_argument("--label-method", choices=["burnin", "png_overlay"], default="burnin",
-                         help="How to draw planet/comet labels: burnin draws them directly into each "
+    parser.add_argument("--label-method", choices=["burnin", "png_overlay", "subtitle"], default="burnin",
+                         help="How to convey planet/comet labels: burnin draws them directly into each "
                               "frame (default); png_overlay leaves the video frames untouched and "
                               "instead writes a separate transparent PNG per frame (markers/text only) "
-                              "next to the output file")
+                              "next to the output file; subtitle leaves the frames untouched and muxes "
+                              "a soft mov_text subtitle track into the output MP4 instead (textual "
+                              "notes only, not positioned per planet/comet - player support for "
+                              "mov_text varies)")
     args = parser.parse_args()
 
     try:
@@ -130,7 +185,10 @@ def main():
             print("Comet candidates found - these are unconfirmed, heuristic guesses; see comet_finder.py's "
                   "module docstring for caveats.")
 
+    durations = compute_frame_durations(frames, args.scale, args.min_duration, args.max_duration)
+
     annotate_tmp = None
+    subtitle_path = None
     if planets_per_frame is not None or comets_per_frame is not None:
         import comet_finder
         import planet_finder
@@ -154,7 +212,7 @@ def main():
                     print(f"  {path.name}: {'; '.join(notes)}")
                 resolved_frames.append((ts, current_path))
             frames = resolved_frames
-        else:  # png_overlay: video frames stay untouched, labels go into a separate PNG sequence
+        elif args.label_method == "png_overlay":  # video frames stay untouched, labels go into a separate PNG sequence
             overlay_dir = args.output.with_name(args.output.stem + "_overlay")
             overlay_dir.mkdir(parents=True, exist_ok=True)
             with Image.open(frames[0][1]) as im:
@@ -181,7 +239,17 @@ def main():
                 print(f"  {path.name}: {'; '.join(notes)}")
             print(f"{overlay_count} overlay PNG(s) written to {overlay_dir}")
 
-    concat_content = build_concat_file(frames, args.scale, args.min_duration, args.max_duration)
+        else:  # subtitle: video frames stay untouched, labels go into a soft mov_text subtitle track
+            subtitle_content, subtitle_count = build_subtitle_file(durations, planets_per_frame, comets_per_frame)
+            if subtitle_count == 0:
+                print("  No planet/comet notes to add as subtitles.")
+            else:
+                with tempfile.NamedTemporaryFile("w", suffix=".srt", delete=False) as f:
+                    f.write(subtitle_content)
+                    subtitle_path = f.name
+                print(f"  {subtitle_count} subtitle entries queued for muxing.")
+
+    concat_content = build_concat_file(frames, durations)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -190,19 +258,23 @@ def main():
         concat_path = f.name
 
     try:
-        cmd = [
-            "ffmpeg", "-y",
-            "-f", "concat", "-safe", "0", "-i", concat_path,
+        cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_path]
+        if subtitle_path is not None:
+            cmd += ["-i", subtitle_path]
+        cmd += [
             "-fps_mode", "cfr", "-r", str(args.fps),
             "-pix_fmt", "yuv420p",
             *codec_video_args(args.codec, args.crf),
-            "-movflags", "+faststart",
-            str(args.output),
         ]
+        if subtitle_path is not None:
+            cmd += ["-map", "0:v", "-map", "1:s", "-c:s", "mov_text"]
+        cmd += ["-movflags", "+faststart", str(args.output)]
         print("Starting ffmpeg:", " ".join(cmd))
         subprocess.run(cmd, check=True)
     finally:
         Path(concat_path).unlink(missing_ok=True)
+        if subtitle_path is not None:
+            Path(subtitle_path).unlink(missing_ok=True)
         if annotate_tmp is not None:
             annotate_tmp.cleanup()
 

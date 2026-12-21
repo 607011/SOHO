@@ -52,13 +52,22 @@ image, not this project's archive.*
   are labeled "Comet?" by `scripts/make_timelapse.py`; pass `--no-comets`
   to skip this.
 - Both labels default to being drawn directly into each frame
-  (`--label-method=burnin`). Pass `--label-method=png_overlay` instead to
-  leave the video frames untouched and write a separate transparent PNG per
-  frame (just the markers/text, everything else alpha 0) into a
-  `<output>_overlay/` directory next to the output video - useful for
-  compositing the labels back in later, or keeping them as a toggleable
-  layer (e.g. for the gallery page idea in [CLAUDE.md](CLAUDE.md)) instead
-  of baking them permanently into the footage.
+  (`--label-method=burnin`). Two alternatives leave the video frames
+  themselves untouched:
+  - `--label-method=png_overlay` writes a separate transparent PNG per
+    frame (just the markers/text, everything else alpha 0) into a
+    `<output>_overlay/` directory next to the output video - useful for
+    compositing the labels back in later, or keeping them as a toggleable
+    layer (e.g. for the gallery page idea in [CLAUDE.md](CLAUDE.md))
+    instead of baking them permanently into the footage.
+  - `--label-method=subtitle` muxes a soft `mov_text` subtitle track into
+    the output MP4 itself (one text note per annotated frame, timed to
+    match that frame's display duration). No extra files, but it's a
+    textual note rather than a label positioned at each planet/comet's
+    pixel coordinates, and player support for `mov_text` varies: QuickTime
+    Player and VLC show it, but it's easy to miss in players, browser
+    `<video>` tags, and mobile gallery apps that don't surface a subtitle
+    track by default.
 
 ## Requirements
 
