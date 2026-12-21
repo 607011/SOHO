@@ -88,7 +88,9 @@ def main():
     parser.add_argument("--crf", type=int, default=DEFAULT_CRF, help="x265/vvenc CRF value, lower = better quality (default: 23)")
     parser.add_argument("--codec", choices=sorted(CODECS), default=DEFAULT_CODEC, help=f"Video codec (default: {DEFAULT_CODEC})")
     parser.add_argument("--no-labels", action="store_true",
-                         help="Don't mark visible planets with a ring and label on each frame")
+                         help="Don't mark visible planets with a label on each frame")
+    parser.add_argument("--no-comets", action="store_true",
+                         help="Don't flag comet candidates (bright, moving point sources) on each frame")
     args = parser.parse_args()
 
     try:
@@ -104,25 +106,48 @@ def main():
 
     print(f"{len(frames)} frames from {frames[0][0]} to {frames[-1][0]}.")
 
-    annotate_tmp = None
+    planets_per_frame = None
     if not args.no_labels:
-        from planet_finder import annotate_frame, find_visible_planets_batch
+        from planet_finder import find_visible_planets_batch
 
         with Image.open(frames[0][1]) as im:
             img_w, img_h = im.size
-        visible_per_frame = find_visible_planets_batch([f[0] for f in frames], img_w, img_h)
+        planets_per_frame = find_visible_planets_batch([f[0] for f in frames], img_w, img_h)
 
-        if any(visible_per_frame):
-            annotate_tmp = tempfile.TemporaryDirectory(prefix="orbs_")
-            annotate_dir = Path(annotate_tmp.name)
-            resolved_frames = []
-            for (ts, path), planets in zip(frames, visible_per_frame):
-                if planets:
-                    print(f"  {path.name}: {', '.join(p[0].capitalize() for p in planets)}")
-                    resolved_frames.append((ts, annotate_frame(path, planets, annotate_dir)))
-                else:
-                    resolved_frames.append((ts, path))
-            frames = resolved_frames
+    comets_per_frame = None
+    if not args.no_comets:
+        from comet_finder import find_comet_candidates_batch
+
+        with Image.open(frames[0][1]) as im:
+            img_w, img_h = im.size
+        comets_per_frame = find_comet_candidates_batch(frames, img_w, img_h, planets_per_frame)
+        if any(comets_per_frame):
+            print("Comet candidates found - these are unconfirmed, heuristic guesses; see comet_finder.py's "
+                  "module docstring for caveats.")
+
+    annotate_tmp = None
+    if planets_per_frame is not None or comets_per_frame is not None:
+        import comet_finder
+        import planet_finder
+
+        annotate_tmp = tempfile.TemporaryDirectory(prefix="annotate_")
+        annotate_dir = Path(annotate_tmp.name)
+        resolved_frames = []
+        for idx, (ts, path) in enumerate(frames):
+            planets = planets_per_frame[idx] if planets_per_frame is not None else []
+            comets = comets_per_frame[idx] if comets_per_frame is not None else []
+            current_path = path
+            notes = []
+            if planets:
+                notes.append(", ".join(p[0].capitalize() for p in planets))
+                current_path = planet_finder.annotate_frame(current_path, planets, annotate_dir)
+            if comets:
+                notes.append(f"{len(comets)} comet candidate(s)")
+                current_path = comet_finder.annotate_frame(current_path, comets, annotate_dir)
+            if notes:
+                print(f"  {path.name}: {'; '.join(notes)}")
+            resolved_frames.append((ts, current_path))
+        frames = resolved_frames
 
     concat_content = build_concat_file(frames, args.scale, args.min_duration, args.max_duration)
 

@@ -8,6 +8,7 @@ requests = "*"
 pillow = "*"
 numpy = "*"
 astropy = "*"
+scipy = "*"
 
 [dev-packages]
 

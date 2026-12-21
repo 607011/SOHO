@@ -42,10 +42,19 @@ image, not this project's archive.*
   draws a name label near each one found (the computed position is only
   approximate, so no ring); pass `--no-labels` to skip this (and the
   ephemeris computation entirely).
+- [comet_finder.py](comet_finder.py) flags **comet candidates**: bright,
+  roughly point-like blobs that are not a known planet and that both
+  persist and visibly move across several consecutive frames, which rules
+  out fixed stars and single-frame artifacts (cosmic-ray hits, saturation
+  streaks). This is a rough heuristic, not astrometry - expect both false
+  positives and missed real comets (see the module docstring for the
+  details and a known blind spot around slow-moving sources). Candidates
+  are labeled "Comet?" by `scripts/make_timelapse.py`; pass `--no-comets`
+  to skip this.
 
 ## Requirements
 
-- Locally: Python 3 with `requests`, `pillow`, `astropy`, `numpy`
+- Locally: Python 3 with `requests`, `pillow`, `astropy`, `numpy`, `scipy`
   (see [Pipfile](Pipfile)), `ffmpeg` (with `libx265` support),
   `rsync`, SSH access to the host `strato` (see `~/.ssh/config`)
 - On `strato`: Docker + Docker Compose; the user `olau` must be in the
@@ -149,10 +158,11 @@ make timelapse TIMELAPSE_MAX_DURATION=5.0 TIMELAPSE_CRF=20
 
 There's also `TIMELAPSE_ARGS` for extra flags passed straight through to
 `scripts/make_timelapse.py`, e.g. `--no-labels` to skip the planet-label
-overlay (and the `astropy` ephemeris computation entirely):
+overlay (and the `astropy` ephemeris computation entirely), or
+`--no-comets` to skip the comet-candidate heuristic:
 
 ```bash
-make timelapse TIMELAPSE_ARGS=--no-labels
+make timelapse TIMELAPSE_ARGS="--no-labels --no-comets"
 ```
 
 ## Project structure
@@ -161,6 +171,7 @@ make timelapse TIMELAPSE_ARGS=--no-labels
 latest.py                   # continuous script: downloads & archives images, extends the live timelapse
 timelapse_utils.py          # constants/helpers shared by latest.py and scripts/make_timelapse.py
 planet_finder.py            # identifies & marks planets visible in a frame (astropy ephemeris)
+comet_finder.py             # heuristically flags comet candidates (bright, moving point sources)
 scripts/make_timelapse.py   # batch-builds a timelapse MP4 from a directory of images
 Dockerfile                  # image for latest.py (includes ffmpeg)
 docker-compose.yml          # container operation (volumes, restart, logging)
