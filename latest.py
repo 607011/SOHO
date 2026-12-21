@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
-import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -11,16 +11,26 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
-from PIL import Image
 
-from timelapse_utils import DEFAULT_CRF, DEFAULT_FPS, clamp_duration
+from timelapse_utils import (
+    DEFAULT_CRF,
+    DEFAULT_FPS,
+    DEFAULT_ROTATION,
+    DEFAULT_SCALE,
+    clamp_duration,
+    parse_rotation_period,
+    rotation_bucket_label,
+)
 
 URL = "https://soho.nascom.nasa.gov/data/realtime/c3/1024/latest.jpg"
 OUTPUT_DIR = Path("./soho_c3_images")
 TIMELAPSE_DIR = Path("./timelapse")
 STATE_FILE = TIMELAPSE_DIR / "state.json"
 CHECK_INTERVAL_SECONDS = 300  # check every 5 minutes
-WEBP_QUALITY = 85
+
+# Configurable via .env (see docker-compose.yml's env_file)
+TIMELAPSE_SCALE = float(os.environ.get("TIMELAPSE_SCALE") or DEFAULT_SCALE)
+TIMELAPSE_ROTATION = parse_rotation_period(os.environ.get("TIMELAPSE_ROTATION") or DEFAULT_ROTATION)
 
 
 def get_utc_timestamp(response: requests.Response) -> datetime:
@@ -65,10 +75,13 @@ def encode_single_frame_clip(image_path: Path, duration: float, output_path: Pat
     )
 
 
-def append_frame_to_monthly_video(image_path: Path, ts: datetime, duration: float) -> None:
-    """Appends one still frame, held for `duration` seconds, to that month's
-    growing timelapse video (new video started for each calendar month)."""
-    video_path = TIMELAPSE_DIR / f"soho_c3_timelapse_{ts:%Y-%m}.mp4"
+def append_frame_to_video(image_path: Path, ts: datetime, duration: float) -> None:
+    """Appends one still frame, held for `duration` seconds, to the growing
+    timelapse video for `ts`'s rotation period (a new video starts each
+    period, as configured by TIMELAPSE_ROTATION; a single ever-growing file
+    if it is "inf")."""
+    label = rotation_bucket_label(ts, TIMELAPSE_ROTATION)
+    video_path = TIMELAPSE_DIR / (f"soho_c3_timelapse_{label}.mp4" if label else "soho_c3_timelapse.mp4")
 
     with tempfile.TemporaryDirectory(dir=TIMELAPSE_DIR) as tmpdir:
         tmpdir = Path(tmpdir)
@@ -118,21 +131,20 @@ def main():
                 last_modified = response.headers.get("Last-Modified")
 
                 ts = get_utc_timestamp(response)
-                filename = f"SOHO-C3-{ts:%Y%m%d-%H%M}.webp"
+                filename = f"SOHO-C3-{ts:%Y%m%d-%H%M}.jpg"
                 filepath = OUTPUT_DIR / filename
 
                 if not filepath.exists():
-                    img = Image.open(io.BytesIO(response.content))
-                    img.save(filepath, format="WEBP", quality=WEBP_QUALITY)
+                    filepath.write_bytes(response.content)
                     print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] Saved: {filepath}")
 
                     if pending is not None:
                         pending_path = Path(pending["path"])
                         pending_ts = datetime.fromisoformat(pending["ts"])
                         if pending_path.exists():
-                            duration = clamp_duration((ts - pending_ts).total_seconds())
+                            duration = clamp_duration((ts - pending_ts).total_seconds(), scale=TIMELAPSE_SCALE)
                             try:
-                                append_frame_to_monthly_video(pending_path, pending_ts, duration)
+                                append_frame_to_video(pending_path, pending_ts, duration)
                                 print(f"[{datetime.now(timezone.utc):%H:%M:%S} UTC] "
                                       f"Appended {pending_path.name} to timelapse (duration {duration:.3f}s)")
                             except (subprocess.CalledProcessError, OSError) as e:

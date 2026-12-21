@@ -65,5 +65,5 @@ def annotate_frame(image_path: Path, planets: list[tuple[str, float, float]], ou
         draw.text((x + LABEL_OFFSET_PX, y - LABEL_OFFSET_PX), name.capitalize(), fill=LABEL_COLOR, font=font)
 
     out_path = out_dir / image_path.name
-    img.save(out_path, format="WEBP", quality=90)
+    img.save(out_path, format="JPEG", quality=95)
     return out_path

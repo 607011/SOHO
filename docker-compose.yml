@@ -4,6 +4,8 @@ services:
     container_name: soho-c3-archiver
     restart: unless-stopped
     user: "1000:1000"
+    env_file:
+      - .env
     command: ["/bin/sh", "-c", "python -u latest.py 2>&1 | tee -a /app/logs/latest.log"]
     volumes:
       - ./soho_c3_images:/app/soho_c3_images

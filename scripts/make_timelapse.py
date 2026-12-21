@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Builds an H.265 timelapse MP4 from the individual SOHO-C3 WebP frames.
+Builds an H.265 timelapse MP4 from the individual SOHO-C3 JPEG frames.
 
 Each frame's display duration in the video is proportional to the real-time
-gap to the next frame (taken from the filename SOHO-C3-YYYYmmdd-HHMM.webp),
+gap to the next frame (taken from the filename SOHO-C3-YYYYmmdd-HHMM.jpg),
 clamped by --min-duration/--max-duration.
 """
 
@@ -27,12 +27,12 @@ from timelapse_utils import (  # noqa: E402
     clamp_duration,
 )
 
-FILENAME_RE = re.compile(r"^SOHO-C3-(\d{8})-(\d{4})\.webp$")
+FILENAME_RE = re.compile(r"^SOHO-C3-(\d{8})-(\d{4})\.jpg$")
 
 
 def parse_frames(input_dir: Path) -> list[tuple[datetime, Path]]:
     frames = []
-    for path in sorted(input_dir.glob("SOHO-C3-*.webp")):
+    for path in sorted(input_dir.glob("SOHO-C3-*.jpg")):
         m = FILENAME_RE.match(path.name)
         if not m:
             continue
@@ -78,7 +78,7 @@ def main():
                          help="Maximum frame duration in seconds, caps large gaps (default: 3.0)")
     parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="Output frame rate (default: 30)")
     parser.add_argument("--crf", type=int, default=DEFAULT_CRF, help="x265 CRF value, lower = better quality (default: 23)")
-    parser.add_argument("--no-orbs", action="store_true",
+    parser.add_argument("--no-labels", action="store_true",
                          help="Don't mark visible planets with a ring and label on each frame")
     args = parser.parse_args()
 
@@ -90,7 +90,7 @@ def main():
     print(f"{len(frames)} frames from {frames[0][0]} to {frames[-1][0]}.")
 
     annotate_tmp = None
-    if not args.no_orbs:
+    if not args.no_labels:
         from planet_finder import annotate_frame, find_visible_planets_batch
 
         with Image.open(frames[0][1]) as im:
