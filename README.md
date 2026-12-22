@@ -73,11 +73,10 @@ image, not this project's archive.*
     muxes a soft `.ass` subtitle track with real `\pos(x,y)` coordinates -
     a label actually pinned to each planet/comet, not just a text note.
     No MP4 muxer accepts `.ass`, so the output is written as `.mkv`
-    instead. mpv-based players (IINA) render the positioned labels
-    correctly; VLC lists the track but has a known issue rendering
-    ffmpeg-muxed `.ass` tracks inside MKV (the track shows up but
-    enabling it does nothing) - this is a VLC/ffmpeg interop quirk, not
-    something fixable from this project's side.
+    instead. Like `subtitle` above, the track is flagged as the default
+    subtitle track, which both mpv-based players (IINA) and VLC need to
+    actually render it - without that flag, VLC lists the track but
+    enabling it does nothing.
 
 ## Requirements
 
