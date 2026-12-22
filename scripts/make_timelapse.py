@@ -126,6 +126,85 @@ def build_subtitle_file(
     return "\n".join(lines), len(entries)
 
 
+def format_ass_timestamp(seconds: float) -> str:
+    total_centis = round(seconds * 100)
+    centis = total_centis % 100
+    total_secs = total_centis // 100
+    secs = total_secs % 60
+    total_mins = total_secs // 60
+    mins = total_mins % 60
+    hours = total_mins // 60
+    return f"{hours:d}:{mins:02d}:{secs:02d}.{centis:02d}"
+
+
+def rgb_to_ass_color(rgb: tuple[int, int, int]) -> str:
+    # ASS colour override tags are &HBBGGRR& (note the reversed byte order)
+    r, g, b = rgb
+    return f"&H{b:02X}{g:02X}{r:02X}&"
+
+
+ASS_HEADER = """[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,1.5,0,7,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+
+def build_ass_subtitle_file(
+    durations: list[float],
+    width: int,
+    height: int,
+    planets_per_frame: list[list[tuple[str, float, float]]] | None,
+    comets_per_frame: list[list[tuple[float, float]]] | None,
+    planet_finder,
+    comet_finder,
+) -> tuple[str | None, int]:
+    """Builds an .ass subtitle track with one \\pos(x,y)-tagged event per
+    planet/comet label, timed to match the video's own frame durations.
+    Returns (None, 0) if there's nothing to say.
+
+    Unlike mov_text, .ass supports real pixel positioning and is rendered
+    that way by mpv-based players (IINA) and VLC - but no MP4 muxer accepts
+    the "ass" subtitle codec, so this only works muxed into an MKV output."""
+    entries = []
+    t = 0.0
+    for idx, duration in enumerate(durations):
+        start, end = t, t + duration
+        planets = planets_per_frame[idx] if planets_per_frame is not None else []
+        comets = comets_per_frame[idx] if comets_per_frame is not None else []
+        for name, x, y in planets:
+            px = x + planet_finder.LABEL_OFFSET_PX
+            py = y - planet_finder.LABEL_OFFSET_PX
+            color = rgb_to_ass_color(planet_finder.LABEL_COLOR)
+            tags = f"{{\\pos({px:.1f},{py:.1f})\\an7\\c{color}}}"
+            entries.append((start, end, tags + name.capitalize()))
+        for x, y in comets:
+            px = x + comet_finder.LABEL_OFFSET_PX
+            py = y - comet_finder.LABEL_OFFSET_PX
+            color = rgb_to_ass_color(comet_finder.LABEL_COLOR)
+            tags = f"{{\\pos({px:.1f},{py:.1f})\\an7\\c{color}}}"
+            entries.append((start, end, tags + comet_finder.LABEL_TEXT))
+        t += duration
+
+    if not entries:
+        return None, 0
+
+    font_size = max(planet_finder.LABEL_FONT_SIZE, comet_finder.LABEL_FONT_SIZE)
+    lines = [ASS_HEADER.format(width=width, height=height, font_size=font_size)]
+    for start, end, text in entries:
+        lines.append(f"Dialogue: 0,{format_ass_timestamp(start)},{format_ass_timestamp(end)},Default,,0,0,0,,{text}")
+    return "\n".join(lines), len(entries)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, default=Path("soho_c3_images"))
@@ -143,14 +222,17 @@ def main():
                          help="Don't mark visible planets with a label on each frame")
     parser.add_argument("--no-comets", action="store_true",
                          help="Don't flag comet candidates (bright, moving point sources) on each frame")
-    parser.add_argument("--label-method", choices=["burnin", "png_overlay", "subtitle"], default="burnin",
+    parser.add_argument("--label-method", choices=["burnin", "png_overlay", "subtitle", "ass_subtitle"], default="burnin",
                          help="How to convey planet/comet labels: burnin draws them directly into each "
                               "frame (default); png_overlay leaves the video frames untouched and "
                               "instead writes a separate transparent PNG per frame (markers/text only) "
                               "next to the output file; subtitle leaves the frames untouched and muxes "
                               "a soft mov_text subtitle track into the output MP4 instead (textual "
                               "notes only, not positioned per planet/comet - player support for "
-                              "mov_text varies)")
+                              "mov_text varies); ass_subtitle also leaves the frames untouched and muxes "
+                              "a soft, pixel-positioned .ass subtitle track (rendered correctly by "
+                              "mpv-based players like IINA, and by VLC) - but no MP4 muxer accepts .ass, "
+                              "so the output is written as .mkv instead")
     args = parser.parse_args()
 
     try:
@@ -158,6 +240,12 @@ def main():
     except RuntimeError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
+
+    if args.label_method == "ass_subtitle" and args.output.suffix.lower() != ".mkv":
+        original_output = args.output
+        args.output = args.output.with_suffix(".mkv")
+        print(f"--label-method=ass_subtitle needs a container that can hold .ass subtitles; "
+              f"writing {args.output} instead of {original_output}.")
 
     frames = parse_frames(args.input_dir)
     if len(frames) < 2:
@@ -189,6 +277,7 @@ def main():
 
     annotate_tmp = None
     subtitle_path = None
+    subtitle_codec = None
     if planets_per_frame is not None or comets_per_frame is not None:
         import comet_finder
         import planet_finder
@@ -239,7 +328,7 @@ def main():
                 print(f"  {path.name}: {'; '.join(notes)}")
             print(f"{overlay_count} overlay PNG(s) written to {overlay_dir}")
 
-        else:  # subtitle: video frames stay untouched, labels go into a soft mov_text subtitle track
+        elif args.label_method == "subtitle":  # video frames stay untouched, labels go into a soft mov_text subtitle track
             subtitle_content, subtitle_count = build_subtitle_file(durations, planets_per_frame, comets_per_frame)
             if subtitle_count == 0:
                 print("  No planet/comet notes to add as subtitles.")
@@ -247,7 +336,23 @@ def main():
                 with tempfile.NamedTemporaryFile("w", suffix=".srt", delete=False) as f:
                     f.write(subtitle_content)
                     subtitle_path = f.name
+                subtitle_codec = "mov_text"
                 print(f"  {subtitle_count} subtitle entries queued for muxing.")
+
+        else:  # ass_subtitle: video frames stay untouched, labels go into a soft, positioned .ass subtitle track
+            with Image.open(frames[0][1]) as im:
+                img_w, img_h = im.size
+            subtitle_content, subtitle_count = build_ass_subtitle_file(
+                durations, img_w, img_h, planets_per_frame, comets_per_frame, planet_finder, comet_finder,
+            )
+            if subtitle_count == 0:
+                print("  No planet/comet notes to add as subtitles.")
+            else:
+                with tempfile.NamedTemporaryFile("w", suffix=".ass", delete=False) as f:
+                    f.write(subtitle_content)
+                    subtitle_path = f.name
+                subtitle_codec = "copy"
+                print(f"  {subtitle_count} positioned .ass subtitle entries queued for muxing.")
 
     concat_content = build_concat_file(frames, durations)
 
@@ -267,8 +372,10 @@ def main():
             *codec_video_args(args.codec, args.crf),
         ]
         if subtitle_path is not None:
-            cmd += ["-map", "0:v", "-map", "1:s", "-c:s", "mov_text"]
-        cmd += ["-movflags", "+faststart", str(args.output)]
+            cmd += ["-map", "0:v", "-map", "1:s", "-c:s", subtitle_codec, "-disposition:s:0", "default"]
+        if args.output.suffix.lower() in (".mp4", ".m4v"):
+            cmd += ["-movflags", "+faststart"]  # mov/mp4-only option, harmless elsewhere but kept explicit
+        cmd += [str(args.output)]
         print("Starting ffmpeg:", " ".join(cmd))
         subprocess.run(cmd, check=True)
     finally:

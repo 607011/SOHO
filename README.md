@@ -62,12 +62,22 @@ image, not this project's archive.*
     instead of baking them permanently into the footage.
   - `--label-method=subtitle` muxes a soft `mov_text` subtitle track into
     the output MP4 itself (one text note per annotated frame, timed to
-    match that frame's display duration). No extra files, but it's a
-    textual note rather than a label positioned at each planet/comet's
-    pixel coordinates, and player support for `mov_text` varies: QuickTime
-    Player and VLC show it, but it's easy to miss in players, browser
-    `<video>` tags, and mobile gallery apps that don't surface a subtitle
-    track by default.
+    match that frame's display duration), flagged as the default subtitle
+    track so capable players show it without the user having to dig
+    through a menu. No extra files, but it's a textual note rather than a
+    label positioned at each planet/comet's pixel coordinates, and player
+    support for `mov_text` varies: QuickTime Player and VLC show it, but
+    it's easy to miss in players, browser `<video>` tags, and mobile
+    gallery apps that don't surface a subtitle track by default.
+  - `--label-method=ass_subtitle` also leaves the frames untouched, but
+    muxes a soft `.ass` subtitle track with real `\pos(x,y)` coordinates -
+    a label actually pinned to each planet/comet, not just a text note.
+    No MP4 muxer accepts `.ass`, so the output is written as `.mkv`
+    instead. mpv-based players (IINA) render the positioned labels
+    correctly; VLC lists the track but has a known issue rendering
+    ffmpeg-muxed `.ass` tracks inside MKV (the track shows up but
+    enabling it does nothing) - this is a VLC/ffmpeg interop quirk, not
+    something fixable from this project's side.
 
 ## Requirements
 
